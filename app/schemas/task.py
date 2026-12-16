@@ -25,3 +25,11 @@ class TaskResponse(TaskBase):
 
     class Config:
         from_attributes = True
+
+
+# Sugestão da IA para uma tarefa (não altera a tarefa)
+class TaskSuggestionResponse(BaseModel):
+    task_id: int
+    priority: str
+    category: str
+    reason: str = ""

@@ -1,8 +1,19 @@
+import json
+import re
+import unicodedata
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 from app.repositories.task_repository import TaskRepository
-from app.schemas.task import TaskCreate, TaskUpdate, TaskResponse
+from app.schemas.task import (
+    TaskCreate,
+    TaskSuggestionResponse,
+    TaskUpdate,
+    TaskResponse,
+)
+from app.services.ai_service import AIUnavailableError, ask_ai
+
 
 class TaskService:
     def __init__(self, db: Session):
@@ -41,3 +52,49 @@ class TaskService:
             )
         self.repository.delete(db_task)
         return {"message": f"Tarefa {task_id} removida com sucesso."}
+
+    def suggest_task(self, task_id: int) -> TaskSuggestionResponse:
+        task = self.get_task(task_id)
+        prompt = (
+            "Analise a tarefa abaixo e sugira uma prioridade e uma categoria.\n"
+            f"Titulo: {task.title}\n"
+            f"Descricao: {task.description or 'sem descricao'}\n\n"
+            "Responda apenas com um JSON neste formato, sem texto fora dele:\n"
+            '{"priority": "alta, media ou baixa", "category": "categoria curta", '
+            '"reason": "motivo em uma frase"}'
+        )
+        try:
+            resposta = ask_ai(prompt)
+        except AIUnavailableError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="IA indisponível no momento. O restante da API segue normal.",
+            )
+
+        # A IA as vezes envolve o JSON em texto ou cerca de codigo.
+        trecho = re.search(r"\{.*\}", resposta, re.DOTALL)
+        try:
+            dados = json.loads(trecho.group()) if trecho else {}
+        except ValueError:
+            dados = {}
+
+        priority = _sem_acento(str(dados.get("priority", "")))
+        category = str(dados.get("category", "")).strip()
+        if priority not in ("alta", "media", "baixa") or not category:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="A IA retornou uma sugestão inválida. Tente de novo.",
+            )
+
+        return TaskSuggestionResponse(
+            task_id=task.id,
+            priority=priority,
+            category=category,
+            reason=str(dados.get("reason", "")).strip(),
+        )
+
+
+def _sem_acento(texto: str) -> str:
+    normalizado = unicodedata.normalize("NFKD", texto.strip().lower())
+    return "".join(c for c in normalizado if not unicodedata.combining(c))
+

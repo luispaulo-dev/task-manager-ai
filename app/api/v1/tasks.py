@@ -3,7 +3,12 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from typing import List
 from app.db.session import get_db
-from app.schemas.task import TaskCreate, TaskUpdate, TaskResponse
+from app.schemas.task import (
+    TaskCreate,
+    TaskSuggestionResponse,
+    TaskUpdate,
+    TaskResponse,
+)
 from app.services.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["Tarefas"])
@@ -32,3 +37,9 @@ def update_task(task_id: int, task_data: TaskUpdate, db: Session = Depends(get_d
 def delete_task(task_id: int, db: Session = Depends(get_db)):
     service = TaskService(db)
     return service.delete_task(task_id)
+
+
+@router.post("/{task_id}/suggest", response_model=TaskSuggestionResponse)
+def suggest_task(task_id: int, db: Session = Depends(get_db)):
+    service = TaskService(db)
+    return service.suggest_task(task_id)
